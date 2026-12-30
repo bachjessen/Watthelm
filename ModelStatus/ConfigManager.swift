@@ -316,6 +316,13 @@ final class ConfigManager {
         return deleted
     }
 
+    /// Isolated configuration storage for tests. Never uses user preferences.
+    init(testConfigURL: URL, initialConfig: AppConfig) {
+        configURL = testConfigURL
+        _config = initialConfig
+        precondition(save(), "Unable to initialize isolated test configuration")
+    }
+
     private init() {
         let prefsDir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Preferences")

@@ -11,13 +11,42 @@ import XCTest
 @MainActor
 final class ConfigManagerConcurrencyTests: XCTestCase {
 
+    private func makeIsolatedManager() throws -> (ConfigManager, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ModelStatusTests-" + UUID().uuidString)
+
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+
+        var config = AppConfig.default
+        config.instances = [
+            Instance(
+                name: "Test Ollama",
+                url: "http://127.0.0.1:11434",
+                kind: .ollama
+            )
+        ]
+
+        let manager = ConfigManager(
+            testConfigURL: directory.appendingPathComponent("config.json"),
+            initialConfig: config
+        )
+
+        return (manager, directory)
+    }
+
     func testConcurrentReadsDoNotRace() async throws {
+        let (manager, directory) = try makeIsolatedManager()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
         // 100 concurrent reads from non-isolated tasks. Each MUST hop back to
         // MainActor — that's the protocol enforced by the @MainActor annotation.
         await withTaskGroup(of: Int.self) { group in
             for _ in 0..<100 {
                 group.addTask {
-                    let count = await MainActor.run { ConfigManager.shared.instances.count }
+                    let count = await MainActor.run { manager.instances.count }
                     return count
                 }
             }
@@ -73,15 +102,24 @@ final class ConfigManagerConcurrencyTests: XCTestCase {
     }
 
     func testActorBoundaryRead() async throws {
+        let (manager, directory) = try makeIsolatedManager()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
         // Simulate Monitor's call pattern: an actor reads ConfigManager
         // via MainActor.run. Ensures Sendable contract holds — Instance is
         // already Sendable, so the array crosses the boundary cleanly.
         actor Stub {
+            let manager: ConfigManager
+
+            init(manager: ConfigManager) {
+                self.manager = manager
+            }
+
             func snapshot() async -> [Instance] {
-                await MainActor.run { ConfigManager.shared.instances }
+                await MainActor.run { manager.instances }
             }
         }
-        let stub = Stub()
+        let stub = Stub(manager: manager)
         let snap = await stub.snapshot()
         XCTAssertGreaterThanOrEqual(snap.count, 1)
     }
