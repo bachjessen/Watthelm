@@ -11,7 +11,7 @@ import os
 ///   required writing into `~/Library/LaunchAgents/`, which the sandbox
 ///   blocks. SMAppService is approved for sandboxed apps.
 /// - **No external plist file shipped in the .app.** The system records the
-///   registration; no `cp LaunchAgent/com.lucasmullikin.ModelStatus.plist
+///   registration; no `cp LaunchAgent/dk.bachjessen.Watthelm.plist
 ///   ~/Library/LaunchAgents/` step the user has to do by hand.
 /// - **No `launchctl bootstrap`.** SMAppService handles enable/disable
 ///   atomically.
@@ -20,7 +20,7 @@ import os
 ///
 /// **Constraint:** `SMAppService.mainApp.register()` returns
 /// `errSMAppServiceNotEligible` (or fails silently) when the app runs from a
-/// location outside `/Applications` (e.g., `~/Downloads/ModelStatus.app` or a
+/// location outside `/Applications` (e.g., `~/Downloads/Watthelm.app` or a
 /// dev-build path). In practice this means the user has to install the app
 /// to `/Applications` before toggling Start at Login on. The error is
 /// surfaced via OSLog so a diagnostic bundle captures the misconfiguration.
@@ -93,7 +93,7 @@ enum LoginItem {
         // SMAppService.mainApp.status values (macOS 13+):
         // .notRegistered, .enabled, .requiresApproval, .notFound
         // Codex-v1final fix: `.notRegistered` is ALSO the normal off state,
-        // so a generic "Move ModelStatus.app to /Applications" message is
+        // so a generic "Move Watthelm.app to /Applications" message is
         // misleading when the user has just un-toggled the checkbox. Only
         // surface the move-to-/Applications hint when registration actually
         // returned an error (caller distinguishes this via the bool return
@@ -103,15 +103,15 @@ enum LoginItem {
             // After a successful disable() this is the expected state — no
             // hint needed. After a failed enable() the caller should already
             // have a more specific error to display via NSAlert.
-            return "Login item is currently disabled. If you expected it to be enabled, try again — and if that fails, make sure ModelStatus.app is in /Applications."
+            return "Login item is currently disabled. If you expected it to be enabled, try again — and if that fails, make sure Watthelm.app is in /Applications."
         case .requiresApproval:
-            return "Approve ModelStatus in System Settings → General → Login Items."
+            return "Approve Watthelm in System Settings → General → Login Items."
         case .notFound:
-            return "ModelStatus.app must be installed in /Applications for the system to find it at login."
+            return "Watthelm.app must be installed in /Applications for the system to find it at login."
         case .enabled:
             return ""
         @unknown default:
-            return "Unknown SMAppService status; check Console.app under com.lucasmullikin.ModelStatus for errors."
+            return "Unknown SMAppService status; check Console.app under dk.bachjessen.Watthelm for errors."
         }
     }
 }

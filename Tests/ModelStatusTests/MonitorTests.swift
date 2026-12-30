@@ -4,6 +4,23 @@ import XCTest
 @MainActor
 final class MonitorTests: XCTestCase {
 
+    private func makeIsolatedMonitor() throws -> (Monitor, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WatthelmMonitorTests-" + UUID().uuidString)
+
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+
+        let manager = ConfigManager(
+            testConfigURL: directory.appendingPathComponent("config.json"),
+            initialConfig: .default
+        )
+
+        return (Monitor(configManager: manager), directory)
+    }
+
     // Test C4 from tdd-guide v1.0 gate: Monitor poll generation guard.
     // Hardest to test in isolation because Monitor is an actor with private
     // state. The observable contract we can verify:
@@ -15,11 +32,12 @@ final class MonitorTests: XCTestCase {
     // 3. Stop cancels the poll task observably (within ~6s — one full
     //    cycle + buffer for cancellation propagation).
 
-    func testStartStop_IsIdempotent() async {
+    func testStartStop_IsIdempotent() async throws {
         // Save the current config to ensure a clean baseline. Don't add a
         // server (we'd need to clean up the Keychain too); just verify the
         // lifecycle. Empty-instances polling is a valid test of the loop.
-        let monitor = Monitor()
+        let (monitor, directory) = try makeIsolatedMonitor()
+        defer { try? FileManager.default.removeItem(at: directory) }
         await monitor.startPolling()
         await monitor.stopPolling()
         await monitor.startPolling()
@@ -28,11 +46,12 @@ final class MonitorTests: XCTestCase {
         XCTAssertTrue(true, "startPolling/stopPolling x2 must not crash")
     }
 
-    func testStreamEventsExist() async {
+    func testStreamEventsExist() async throws {
         // The AsyncStream surface MUST be reachable. Codex-v1final flagged
         // that AsyncStream creation can silently fail or produce inert
         // streams; verify both are usable.
-        let monitor = Monitor()
+        let (monitor, directory) = try makeIsolatedMonitor()
+        defer { try? FileManager.default.removeItem(at: directory) }
         // Just accessing the streams should not crash; the consumer pattern
         // (for-await loop) is exercised in production via AppDelegate.
         _ = monitor.statusEvents
@@ -40,10 +59,11 @@ final class MonitorTests: XCTestCase {
         XCTAssertTrue(true, "Both AsyncStreams must be accessible")
     }
 
-    func testPollOnEmptyInstances_DoesNotCrash() async {
+    func testPollOnEmptyInstances_DoesNotCrash() async throws {
         // A fresh Monitor with an empty instance list should poll cleanly.
         // This is the first-launch state before the user adds anything.
-        let monitor = Monitor()
+        let (monitor, directory) = try makeIsolatedMonitor()
+        defer { try? FileManager.default.removeItem(at: directory) }
         await monitor.startPolling()
         // Give the poll loop a brief moment to execute one cycle.
         // 1.5s = enough for the 1s minimum-clamped poll interval to fire once.

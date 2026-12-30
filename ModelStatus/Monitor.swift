@@ -25,6 +25,10 @@ struct InstanceState: Sendable, Codable {
 /// Orchestrates polling. One actor for the whole app — owns per-instance memo state
 /// and dispatches each check to the appropriate Provider.
 actor Monitor {
+    // An injected manager keeps tests isolated from user preferences.
+    // Production resolves ConfigManager.shared on MainActor.
+    private let configManager: ConfigManager?
+
     private var pollTask: Task<Void, Never>?
     private var state: [UUID: InstanceState] = [:]
     /// v1.0.1: last time each archived instance was re-checked for revival.
@@ -53,7 +57,9 @@ actor Monitor {
     private let statusContinuation: AsyncStream<[ServerStatus]>.Continuation
     private let reachabilityContinuation: AsyncStream<(Instance, Bool)>.Continuation
 
-    init() {
+    init(configManager: ConfigManager? = nil) {
+        self.configManager = configManager
+
         // Codex-v1final fix: bounded buffer (.bufferingNewest) so a slow or
         // absent consumer can't grow memory unbounded. AppDelegate spawns a
         // single MainActor consumer for each stream; if it ever falls behind
@@ -151,7 +157,10 @@ actor Monitor {
         recycleSessionIfStale()
         // ConfigManager is @MainActor (v0.2 step B); a single MainActor hop per cycle
         // captures everything we need for the rest of poll() to run actor-local.
-        let ctx = await MainActor.run { ConfigManager.shared.snapshotForPoll() }
+        let manager = configManager
+        let ctx = await MainActor.run {
+            (manager ?? ConfigManager.shared).snapshotForPoll()
+        }
         // Audit-round-D4: bail BEFORE pruning state. The earlier prune ran
         // unconditionally — an old poll resuming after a config change could
         // delete state for instances valid in the newer configuration.
@@ -200,7 +209,10 @@ actor Monitor {
         }
         if !transitions.isEmpty {
             let snapshot = transitions
-            let deleted = await MainActor.run { ConfigManager.shared.applyLifecycle(snapshot) }
+            let manager = configManager
+            let deleted = await MainActor.run {
+                (manager ?? ConfigManager.shared).applyLifecycle(snapshot)
+            }
             for id in deleted { state[id] = nil; lastRevivalCheck[id] = nil }
         }
 

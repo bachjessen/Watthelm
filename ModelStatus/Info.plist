@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>ModelStatus</string>
+	<string>Watthelm</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.lucasmullikin.ModelStatus</string>
+	<string>dk.bachjessen.Watthelm</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ModelStatus</string>
+	<string>Watthelm</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -38,7 +38,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Lucas Mullikin. MIT License.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ModelStatus monitors AI model servers on your local network to display their status.</string>
+	<string>Watthelm monitors AI model servers on your local network to display their status.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

@@ -47,13 +47,13 @@ echo "→ swift build -c $CONFIG ${SWIFT_FLAGS[*]:-}"
 swift build -c "$CONFIG" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
 
 BIN_PATH="$(swift build -c "$CONFIG" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --show-bin-path)"
-APP="build/ModelStatus.app"
+APP="build/Watthelm.app"
 
 echo "→ assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$BIN_PATH/ModelStatus" "$APP/Contents/MacOS/ModelStatus"
+cp "$BIN_PATH/ModelStatus" "$APP/Contents/MacOS/Watthelm"
 cp "ModelStatus/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "ModelStatus",
+    name: "Watthelm",
     platforms: [
         .macOS(.v13)
     ],

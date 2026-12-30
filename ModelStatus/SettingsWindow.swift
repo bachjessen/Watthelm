@@ -543,7 +543,7 @@ final class SettingsWindowController: NSWindowController {
             if !ok, let self = self {
                 let warn = NSAlert()
                 warn.messageText = "Couldn't save Authorization header"
-                warn.informativeText = "The macOS Keychain rejected the write. Check Console.app under com.lucasmullikin.ModelStatus for the underlying OSStatus."
+                warn.informativeText = "The macOS Keychain rejected the write. Check Console.app under dk.bachjessen.Watthelm for the underlying OSStatus."
                 warn.alertStyle = .warning
                 if let w = self.window { warn.beginSheetModal(for: w, completionHandler: nil) }
             }

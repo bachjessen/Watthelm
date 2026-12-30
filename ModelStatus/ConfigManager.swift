@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 import OSLog
 
-private let cfgLogger = Logger(subsystem: "com.lucasmullikin.ModelStatus", category: "config")
+private let cfgLogger = Logger(subsystem: "dk.bachjessen.Watthelm", category: "config")
 
 enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case auto       // Auto-detect on first probe
@@ -168,19 +168,7 @@ final class ConfigManager {
 
     // Static constants are immutable and safe to read from any isolation domain.
     // Marking nonisolated makes that explicit so Logger(subsystem:) etc. stay synchronous.
-    nonisolated static let bundleIdentifier = "com.lucasmullikin.ModelStatus"
-    /// Pre-v0.2.1 bundle IDs we migrate config from on first launch under the
-    /// new ID. Hard cut on the LLC → Individual rename happened in v0.2.1
-    /// (decided 2026-05-26: shipping under Individual Apple Developer
-    /// enrollment, no LLC reference in the bundle ID). The migration is
-    /// graceful — any user who already has v0.2.0 installed keeps their
-    /// server list + auth headers + preferences.
-    nonisolated private static let legacyBundleIdentifiers = [
-        "com.lucrativepictures.ModelStatus",   // v0.2.0 (briefly, pre-rename)
-        "com.lucrativepictures.OllamaStatus",  // v0.1.x (pre-rename to ModelStatus)
-        "com.local.ollamastatus"               // pre-v0.1 dev builds
-    ]
-
+    nonisolated static let bundleIdentifier = "dk.bachjessen.Watthelm"
     private let configURL: URL
     private var _config: AppConfig
 
@@ -328,21 +316,9 @@ final class ConfigManager {
             .appendingPathComponent("Library/Preferences")
         configURL = prefsDir.appendingPathComponent("\(Self.bundleIdentifier).json")
 
-        if let migrated = Self.loadWithMigration(target: configURL, in: prefsDir) {
-            _config = migrated
-        } else {
-            _config = .default
-        }
+        // Watthelm never imports ModelStatus configuration.
+        _config = Self.load(from: configURL) ?? .default
         save()
-    }
-
-    nonisolated private static func loadWithMigration(target: URL, in prefsDir: URL) -> AppConfig? {
-        if let cfg = load(from: target) { return cfg }
-        for legacy in legacyBundleIdentifiers {
-            let legacyURL = prefsDir.appendingPathComponent("\(legacy).json")
-            if let cfg = load(from: legacyURL) { return cfg }
-        }
-        return nil
     }
 
     nonisolated private static func load(from url: URL) -> AppConfig? {

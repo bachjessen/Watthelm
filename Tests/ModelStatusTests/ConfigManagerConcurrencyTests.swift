@@ -125,14 +125,17 @@ final class ConfigManagerConcurrencyTests: XCTestCase {
     }
 
     func testSnapshotForPollCapturesAllFields() async throws {
+        let (manager, directory) = try makeIsolatedManager()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
         // Read snapshot + ground-truth values in a single MainActor hop so the
         // two reads can't drift between contexts.
         let (ctx, pi, vb, ic) = await MainActor.run {
             (
-                ConfigManager.shared.snapshotForPoll(),
-                ConfigManager.shared.pollInterval,
-                ConfigManager.shared.verboseLogging,
-                ConfigManager.shared.instances.count
+                manager.snapshotForPoll(),
+                manager.pollInterval,
+                manager.verboseLogging,
+                manager.instances.count
             )
         }
         XCTAssertEqual(ctx.pollInterval, pi)
