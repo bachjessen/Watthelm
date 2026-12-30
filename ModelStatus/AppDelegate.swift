@@ -84,21 +84,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // menu-bar-utility model). LSUIElement=true in Info.plist keeps the
         // initial state as agent (no Dock icon at launch).
         NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeMainNotification, object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let w = note.object as? NSWindow,
-                  self?.isAppPrimaryWindow(w) == true else { return }
-            self?.promoteToRegularActivation()
-        }
+            self, selector: #selector(windowDidBecomeMain(_:)),
+            name: NSWindow.didBecomeMainNotification, object: nil
+        )
         NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification, object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            // Run on next tick so the closing window finishes tearing down
-            // before we count visible windows.
-            DispatchQueue.main.async { self?.maybeDemoteActivation() }
-        }
+            self, selector: #selector(windowWillClose(_:)),
+            name: NSWindow.willCloseNotification, object: nil
+        )
         rebuildMenu()
         startMonitoring()
 
@@ -902,6 +894,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     // MARK: v1.0 activation policy promotion (Cmd+Tab support)
+
+    @objc private func windowDidBecomeMain(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              isAppPrimaryWindow(window) else { return }
+        promoteToRegularActivation()
+    }
+
+    @objc private func windowWillClose(_ notification: Notification) {
+        // Let the window finish closing before checking visibility.
+        DispatchQueue.main.async { [weak self] in
+            self?.maybeDemoteActivation()
+        }
+    }
+
 
     /// True if `w` is a primary app window we should promote activation for.
     /// Filters out NSStatusBar windows, menu panels, popovers, and untitled

@@ -199,7 +199,8 @@ actor Monitor {
             if t != .none { transitions.append((inst.id, t, now)) }
         }
         if !transitions.isEmpty {
-            let deleted = await MainActor.run { ConfigManager.shared.applyLifecycle(transitions) }
+            let snapshot = transitions
+            let deleted = await MainActor.run { ConfigManager.shared.applyLifecycle(snapshot) }
             for id in deleted { state[id] = nil; lastRevivalCheck[id] = nil }
         }
 

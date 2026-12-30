@@ -322,8 +322,7 @@ final class LogViewerWindowController: NSWindowController, NSWindowDelegate {
             // auto-refresh tick to cancel it (reintroducing the very race
             // this guard prevents).
             defer {
-                MainActor.assumeIsolated {
-                    guard let s = self, s.latestReloadToken == myToken else { return }
+                if let s = self, s.latestReloadToken == myToken {
                     s.inFlightReload = false
                 }
             }
