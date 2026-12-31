@@ -5,13 +5,13 @@ final class ResourcePolicyTests: XCTestCase {
 
     private func snapshot(
         battery: Int? = 80,
-        charging: Bool? = false,
+        onExternalPower: Bool? = false,
         thermal: ResourceSnapshot.Thermal? = .nominal,
         memory: ResourceSnapshot.Memory? = .normal
     ) -> ResourceSnapshot {
         ResourceSnapshot(
             batteryPercent: battery,
-            isCharging: charging,
+            isOnExternalPower: onExternalPower,
             thermal: thermal,
             memory: memory
         )
@@ -42,11 +42,27 @@ final class ResourcePolicyTests: XCTestCase {
         )
     }
 
-    func testChargingSuppressesBatteryRestriction() {
+    func testExternalPowerSuppressesBatteryRestriction() {
+        // External power is not equivalent to actively charging a battery.
         let decision = ResourcePolicy.evaluate(
-            snapshot(battery: 5, charging: true)
+            snapshot(battery: 5, onExternalPower: true)
         )
         XCTAssertEqual(decision.level, .normal)
+    }
+
+    func testBatteryPowerTriggersRestriction() {
+        let decision = ResourcePolicy.evaluate(
+            snapshot(battery: 5, onExternalPower: false)
+        )
+        XCTAssertEqual(decision.level, .restrictNewInference)
+    }
+
+    func testUnknownExternalPowerDoesNotAssumeBatteryOperation() {
+        let decision = ResourcePolicy.evaluate(
+            snapshot(battery: 5, onExternalPower: nil)
+        )
+        XCTAssertEqual(decision.level, .normal)
+        XCTAssertTrue(decision.incompleteTelemetry)
     }
 
     func testCriticalThermalPressure() {
@@ -93,7 +109,7 @@ final class ResourcePolicyTests: XCTestCase {
         let decision = ResourcePolicy.evaluate(
             snapshot(
                 battery: nil,
-                charging: nil,
+                onExternalPower: nil,
                 thermal: nil,
                 memory: nil
             )

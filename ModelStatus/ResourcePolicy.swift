@@ -17,7 +17,8 @@ struct ResourceSnapshot: Sendable, Equatable {
     }
 
     let batteryPercent: Int?
-    let isCharging: Bool?
+    /// True when connected to external power, whether or not the battery is actively charging.
+    let isOnExternalPower: Bool?
     let thermal: Thermal?
     let memory: Memory?
 }
@@ -53,7 +54,7 @@ enum ResourcePolicy {
 
         if let battery = snapshot.batteryPercent,
            (0...100).contains(battery),
-           snapshot.isCharging == false {
+           snapshot.isOnExternalPower == false {
 
             if battery < 15 {
                 escalate(.restrictNewInference, "Battery below 15%")
@@ -85,7 +86,7 @@ enum ResourcePolicy {
         } ?? false
 
         let incomplete = !validBattery
-            || snapshot.isCharging == nil
+            || snapshot.isOnExternalPower == nil
             || snapshot.thermal == nil
             || snapshot.memory == nil
 
