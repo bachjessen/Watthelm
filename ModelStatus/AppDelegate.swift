@@ -21,6 +21,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var settingsController: SettingsWindowController?
     private var welcomeController: WelcomeWindowController?
     private var currentStatuses: [ServerStatus] = []
+    private(set) var resourceObservation: ResourceObservation?
+    private var resourceSampleTask: Task<Void, Never>?
+    private var resourceSampleGeneration: UInt64 = 0
+    var isResourceSampleInFlight: Bool { resourceSampleTask != nil }
+    /// Optional completion observation for deterministic lifecycle tests.
+    /// Captured per request; invoked after its publication or rejection path.
+    var resourceSampleDidComplete: (@MainActor () -> Void)?
+
+    /// The production collector runs synchronous IOKit work off the main actor.
+    /// Injection permits deterministic lifecycle tests without touching hardware.
+    var resourceObservationCollector: @Sendable () async -> ResourceObservation? = {
+        let worker = Task.detached(priority: .utility) { () -> ResourceObservation? in
+            guard !Task.isCancelled else { return nil }
+            let sampledAt = Date()
+            let snapshot = ResourceTelemetry.snapshot()
+            guard !Task.isCancelled else { return nil }
+            return ResourceObservation(snapshot: snapshot, sampledAt: sampledAt)
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    /// Single-flight sampling; existing server events and menu opening drive refresh.
+    func refreshResourceObservation(force: Bool = false) {
+        guard !isTerminating, resourceSampleTask == nil else { return }
+        if !force, let resourceObservation,
+           resourceObservation.isFresh(at: Date()) { return }
+        let generation = resourceSampleGeneration
+        let collector = resourceObservationCollector
+        let didComplete = resourceSampleDidComplete
+        resourceSampleTask = Task { @MainActor [weak self] in
+            defer { didComplete?() }
+            let observation = await collector()
+            guard let self, generation == self.resourceSampleGeneration else { return }
+            self.resourceSampleTask = nil
+            guard !Task.isCancelled, !self.isTerminating,
+                  let observation else { return }
+            self.resourceObservation = observation
+            if self.statusIndicator != nil { self.rebuildMenu() }
+        }
+    }
+
+    /// Invalidate before starting a replacement so older completions cannot
+    /// publish or clear the newer task's ownership.
+    func invalidateResourceObservation() {
+        resourceSampleGeneration &+= 1
+        resourceSampleTask?.cancel()
+        resourceSampleTask = nil
+        resourceObservation = nil
+        refreshResourceObservation(force: true)
+        if statusIndicator != nil { rebuildMenu() }
+    }
+
+    @objc private func resourceConditionsChanged(_ notification: Notification) {
+        invalidateResourceObservation()
+    }
     /// Capability + available-models caches share the same generation-guarded
     /// invariants: never spawn duplicate fetches, drop stale results when the
     /// configuration changes mid-flight. Extracted into a generic
@@ -91,7 +150,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self, selector: #selector(windowWillClose(_:)),
             name: NSWindow.willCloseNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resourceConditionsChanged(_:)),
+            name: ProcessInfo.thermalStateDidChangeNotification, object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(resourceConditionsChanged(_:)),
+            name: NSWorkspace.didWakeNotification, object: nil
+        )
         rebuildMenu()
+        refreshResourceObservation(force: true)
         startMonitoring()
 
         // Guideline 2.1 first-run adoption. Nothing is seeded any more, so if
@@ -159,6 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // return left a second reply contract that nobody ever fulfilled.
         if isTerminating { return .terminateNow }
         isTerminating = true
+        resourceSampleGeneration &+= 1
+        resourceSampleTask?.cancel()
+        resourceSampleTask = nil
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         // Detach the NotificationCenter observers up-front rather than waiting for
         // applicationWillTerminate. If shutdown stalls (or never reaches Will), the
         // observers were already cleaned during the user's actual quit intent.
@@ -214,6 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Idempotent — applicationShouldTerminate runs first, but this catches the
         // edge case where Will fires without Should (e.g. system logout w/o quit).
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        resourceSampleTask?.cancel()
+        resourceSampleTask = nil
     }
 
     /// Architect-D54 / Codex-v1gate fix: the AsyncStream consumer Tasks are
@@ -242,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 guard let self = self else { return }
                 self.currentStatuses = statuses
                 self.statusIndicator.updateStatuses(statuses)
+                self.refreshResourceObservation()
                 self.rebuildMenu()
             }
         }
@@ -296,6 +372,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        menu.addItem(.separator())
+        menu.addItem(styledItem("System Resources", font: .boldSystemFont(ofSize: 12)))
+        let resourceLines = ResourceObservationFormat.lines(resourceObservation, now: Date())
+        for (index, line) in resourceLines.enumerated() {
+            if index == 3 {
+                menu.addItem(styledItem(line, font: .boldSystemFont(ofSize: 12)))
+            } else {
+                menu.addItem(mutedItem("     \(line)"))
+            }
+        }
         menu.addItem(.separator())
 
         // v1-prep #55: Start/Stop Local Ollama needs `brew` / `pkill` / `open`
@@ -392,6 +478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // Populate the *passed* menu synchronously so the open menu reflects current state.
     func menuNeedsUpdate(_ menu: NSMenu) {
         populateMenu(menu)
+        refreshResourceObservation()
     }
 
     private func addInstanceCompact(to menu: NSMenu, status: ServerStatus) {

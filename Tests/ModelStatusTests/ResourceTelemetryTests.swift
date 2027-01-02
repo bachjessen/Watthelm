@@ -119,6 +119,23 @@ final class ResourceTelemetryTests: XCTestCase {
         XCTAssertEqual(reading.isOnExternalPower, false)
     }
 
+    func testSelectionIsIndependentOfSourceEnumerationOrder() {
+        let valid = battery(current: 42, state: kIOPSACPowerValue)
+        let malformed = battery(current: 110)
+        let forward = ResourceTelemetry.selectBattery(from: [malformed, valid])
+        let reversed = ResourceTelemetry.selectBattery(from: [valid, malformed])
+        XCTAssertEqual(forward.percent, 42)
+        XCTAssertEqual(reversed.percent, forward.percent)
+        XCTAssertEqual(reversed.isOnExternalPower, forward.isOnExternalPower)
+
+        let conflicting = battery(current: 15)
+        for descriptions in [[valid, conflicting], [conflicting, valid]] {
+            let result = ResourceTelemetry.selectBattery(from: descriptions)
+            XCTAssertNil(result.percent)
+            XCTAssertNil(result.isOnExternalPower)
+        }
+    }
+
     func testThermalMappings() {
         XCTAssertEqual(ResourceTelemetry.interpretThermal(.nominal), .nominal)
         XCTAssertEqual(ResourceTelemetry.interpretThermal(.fair), .fair)
