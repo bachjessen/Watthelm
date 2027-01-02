@@ -153,7 +153,7 @@ struct MLXProvider: Provider {
             // trade-off — better to under-detect MLX than to mis-label a
             // non-MLX server as MLX.
             let canVerifyArgv = isLocal && request.localProcessInfo != nil
-            if !canVerifyArgv {
+            if !canVerifyArgv && !(instance.kind == .mlx && !isLocal) {
                 guard entries.contains(where: { Self.idLooksLikeMLX($0) }) else { return offline }
             }
             let port = base.port ?? Self.defaultPort(base.absoluteString)
@@ -307,7 +307,7 @@ struct MLXProvider: Provider {
         if isLocalEndpoint && proc != nil && !argvConfirmed {
             return []   // direct build: confirmed non-MLX process. Stop.
         }
-        if !argvConfirmed {
+        if !argvConfirmed && !(instance.kind == .mlx && !isLocalEndpoint) {
             // REMOTE, OR sandboxed-local with no process inspection. Either
             // way we have no argv signal — require MLX-shaped IDs.
             guard entries.contains(where: { Self.idLooksLikeMLX($0) }) else { return [] }
@@ -316,7 +316,7 @@ struct MLXProvider: Provider {
         // server's full response. For everything else (remote, or sandboxed-
         // local), filter to MLX-shaped IDs so a mixed response doesn't leak
         // unrelated provider names.
-        if argvConfirmed {
+        if argvConfirmed || (instance.kind == .mlx && !isLocalEndpoint) {
             entries.forEach { names.insert($0.id) }
         } else {
             entries.filter { Self.idLooksLikeMLX($0) }.forEach { names.insert($0.id) }
@@ -354,7 +354,7 @@ struct MLXProvider: Provider {
     }
 
     static func argvLooksLikeMLX(_ argv: String) -> Bool {
-        let needles = ["mlx_lm.server", "mlx-omni-server", "mlx_lm/server.py"]
+        let needles = ["mlx_lm.server", "mlx-omni-server", "mlx_lm/server.py", "mlx_vlm_server.py", "mlx_vlm.server"]
         return needles.contains { argv.contains($0) }
     }
 

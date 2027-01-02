@@ -1,4 +1,5 @@
 import XCTest
+import Foundation
 @testable import ModelStatus
 
 final class MLXProviderTests: XCTestCase {
@@ -52,6 +53,11 @@ final class MLXProviderTests: XCTestCase {
             "/Users/me/.venv/bin/mlx-omni-server --port 10240"))
     }
 
+    func testArgvLooksLikeMLX_AjaxServer() {
+        XCTAssertTrue(MLXProvider.argvLooksLikeMLX(
+            "python3 scripts/mlx_vlm_server.py --model pewdsiepie/Ajax-9B-MLX-4bit"))
+    }
+
     func testArgvLooksLikeMLX_NotMLX_Rejected() {
         // A llama.cpp or vLLM process should NOT match.
         XCTAssertFalse(MLXProvider.argvLooksLikeMLX(
@@ -100,4 +106,186 @@ final class MLXProviderTests: XCTestCase {
         let entry = MLXModelsResponse.Entry(id: "gpt-4o", owned_by: "openai")
         XCTAssertFalse(MLXProvider.idLooksLikeMLX(entry))
     }
+
+    // MARK: - HTTP integration tests
+
+    private func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MLXTestURLProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    private func instance(
+        port: Int = 18081,
+        kind: ProviderKind = .mlx
+    ) -> Instance {
+        Instance(
+            name: "Test MLX",
+            url: "http://192.0.2.1:\(port)",
+            kind: kind
+        )
+    }
+
+    private func checkRequest(
+        _ instance: Instance,
+        session: URLSession
+    ) -> CheckRequest {
+        CheckRequest(
+            instance: instance,
+            session: session,
+            isLocal: false,
+            localCPU: nil,
+            localMemMB: nil,
+            localClientProcess: nil,
+            lastActive: nil,
+            localProcessInfo: nil
+        )
+    }
+
+    func testExplicitRemoteMLXAcceptsAjax() async {
+        let provider = MLXProvider()
+        let session = session()
+        defer { session.invalidateAndCancel() }
+
+        let target = instance()
+        let status = await provider.check(
+            checkRequest(target, session: session)
+        )
+
+        XCTAssertEqual(status.state, .active)
+        XCTAssertEqual(
+            status.firstModel,
+            "pewdsiepie/Ajax-9B-MLX-4bit"
+        )
+        XCTAssertNil(status.cpuPercent)
+        XCTAssertNil(status.memoryMB)
+    }
+
+    func testExplicitRemoteMLXReturnsModelInventory() async {
+        let provider = MLXProvider()
+        let session = session()
+        defer { session.invalidateAndCancel() }
+
+        let models = await provider.availableModels(
+            instance(),
+            session: session
+        )
+
+        XCTAssertEqual(
+            models,
+            ["pewdsiepie/Ajax-9B-MLX-4bit"]
+        )
+    }
+
+    func testAutomaticDetectionRemainsStrict() async {
+        let provider = MLXProvider()
+        let session = session()
+        defer { session.invalidateAndCancel() }
+
+        let target = instance(kind: .auto)
+
+        let detected = await provider.probe(
+            target,
+            session: session
+        )
+        XCTAssertFalse(detected)
+
+        let status = await provider.check(
+            checkRequest(target, session: session)
+        )
+        XCTAssertEqual(status.state, .unreachable)
+
+        let models = await provider.availableModels(
+            target,
+            session: session
+        )
+        XCTAssertTrue(models.isEmpty)
+    }
+
+    func testExplicitRemoteMLXRejectsGGUF() async {
+        let provider = MLXProvider()
+        let session = session()
+        defer { session.invalidateAndCancel() }
+
+        let target = instance(port: 18082)
+
+        let status = await provider.check(
+            checkRequest(target, session: session)
+        )
+        XCTAssertEqual(status.state, .unreachable)
+
+        let models = await provider.availableModels(
+            target,
+            session: session
+        )
+        XCTAssertTrue(models.isEmpty)
+    }
+
+    func testStandardMLXVLMEntryPoint() {
+        XCTAssertTrue(MLXProvider.argvLooksLikeMLX(
+            "python3 -m mlx_vlm.server --port 8080"
+        ))
+    }
+
+}
+
+
+/// Fixed HTTP fixtures. No mutable global state or real network requests.
+private final class MLXTestURLProtocol: URLProtocol {
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "192.0.2.1"
+    }
+
+    override class func canonicalRequest(
+        for request: URLRequest
+    ) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(
+                self,
+                didFailWithError: URLError(.badURL)
+            )
+            return
+        }
+
+        let model = url.port == 18082
+            ? "example-model.gguf"
+            : "pewdsiepie/Ajax-9B-MLX-4bit"
+
+        let body = """
+        {"data":[{"id":"\(model)","owned_by":"test"}]}
+        """
+
+        let data = Data(body.utf8)
+
+        guard let response = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: [
+                "Content-Type": "application/json",
+                "Content-Length": String(data.count)
+            ]
+        ) else {
+            client?.urlProtocol(
+                self,
+                didFailWithError: URLError(.badServerResponse)
+            )
+            return
+        }
+
+        client?.urlProtocol(
+            self,
+            didReceive: response,
+            cacheStoragePolicy: .notAllowed
+        )
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
